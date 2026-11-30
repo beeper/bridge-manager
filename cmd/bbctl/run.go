@@ -300,7 +300,7 @@ func runBridge(ctx *cli.Context) error {
 		}
 		existingBridge := whoami.User.Bridges[bridgeName]
 		if existingBridge.BridgeState.BridgeType == "" && ctx.String("type") != "bridgev2" {
-			return UserError{fmt.Sprintf("Cannot reuse existing config: bridge %s has no stored type; pass --type bridgev2 for a generic bridge", bridgeName)}
+			return UserError{fmt.Sprintf("Cannot reuse existing config: bridge %s has no stored type. Pass --type bridgev2 for a generic bridge", bridgeName)}
 		}
 		bridgeType := selectStoredTemplateType(ctx, existingBridge.BridgeState.BridgeType)
 		reg, err := doRegisterBridge(ctx, bridgeName, bridgeType, true)
