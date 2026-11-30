@@ -29,6 +29,7 @@ var runCommand = &cli.Command{
 	ArgsUsage: "BRIDGE",
 	Before:    RequiresAuth,
 	Flags: []cli.Flag{
+		networkTypeFlag,
 		&cli.StringFlag{
 			Name:    "type",
 			Aliases: []string{"t"},
@@ -301,14 +302,14 @@ func runBridge(ctx *cli.Context) error {
 		if !ok || existingBridge.BridgeState.BridgeType == "" {
 			log.Printf("Existing bridge type not found, falling back to generating new config")
 			doWriteConfig = true
-		} else if reg, err := doRegisterBridge(ctx, bridgeName, toInternalBridgeType(existingBridge.BridgeState.BridgeType), true); err != nil {
-			log.Printf("Failed to get existing bridge registration: %v", err)
-			log.Printf("Falling back to generating new config")
-			doWriteConfig = true
 		} else {
-			cfg = &generatedBridgeConfig{
-				BridgeType:   toInternalBridgeType(existingBridge.BridgeState.BridgeType),
-				RegisterJSON: reg,
+			bridgeType := selectStoredTemplateType(ctx, existingBridge.BridgeState.BridgeType)
+			if reg, err := doRegisterBridge(ctx, bridgeName, bridgeType, true); err != nil {
+				log.Printf("Failed to get existing bridge registration: %v", err)
+				log.Printf("Falling back to generating new config")
+				doWriteConfig = true
+			} else {
+				cfg = &generatedBridgeConfig{BridgeType: bridgeType, RegisterJSON: reg}
 			}
 		}
 	}

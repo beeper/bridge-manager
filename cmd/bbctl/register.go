@@ -14,7 +14,14 @@ import (
 
 	"github.com/beeper/bridge-manager/api/beeperapi"
 	"github.com/beeper/bridge-manager/api/hungryapi"
+	"github.com/beeper/bridge-manager/bridgeconfig"
 )
+
+var networkTypeFlag = &cli.StringFlag{
+	Name:    "network-type",
+	EnvVars: []string{"BEEPER_BRIDGE_NETWORK_TYPE"},
+	Usage:   "Only used when first registering a bridge; ignored for existing bridges with a stored type.",
+}
 
 var registerCommand = &cli.Command{
 	Name:      "register",
@@ -24,6 +31,7 @@ var registerCommand = &cli.Command{
 	Action:    registerBridge,
 	Before:    RequiresAuth,
 	Flags: []cli.Flag{
+		networkTypeFlag,
 		&cli.StringFlag{
 			Name:    "address",
 			Aliases: []string{"a"},
@@ -78,12 +86,11 @@ var registerBridgeTypeMap = map[string]string{
 	"meta":      "facebookgo",
 }
 
-var reverseRegisterBridgeTypeMap = make(map[string]string, len(registerBridgeTypeMap))
-
-func init() {
-	for k, v := range registerBridgeTypeMap {
-		reverseRegisterBridgeTypeMap[v] = k
-	}
+var reverseRegisterBridgeTypeMap = map[string]string{
+	"slackgo":     "slack",
+	"discordgo":   "discord",
+	"instagramgo": "instagram",
+	"facebookgo":  "meta",
 }
 
 func toInternalBridgeType(typeName string) string {
@@ -92,6 +99,21 @@ func toInternalBridgeType(typeName string) string {
 
 func toCloudBridgeType(typeName string) string {
 	return cmp.Or(registerBridgeTypeMap[typeName], typeName)
+}
+
+func storedTemplateType(stored string) string {
+	typeName := toInternalBridgeType(stored)
+	if bridgeconfig.IsSupported(typeName) {
+		return typeName
+	}
+	return "bridgev2"
+}
+
+func selectStoredTemplateType(ctx *cli.Context, stored string) string {
+	if ctx.String("type") == "bridgev2" {
+		return "bridgev2"
+	}
+	return storedTemplateType(stored)
 }
 
 func doRegisterBridge(ctx *cli.Context, bridge, bridgeType string, onlyGet bool) (*RegisterJSON, error) {
@@ -132,7 +154,15 @@ func doRegisterBridge(ctx *cli.Context, bridge, bridgeType string, onlyGet bool)
 	// Remove the explicit bot user namespace (same as sender_localpart)
 	resp.Namespaces.UserIDs = resp.Namespaces.UserIDs[0:1]
 
-	bridgeType = toCloudBridgeType(bridgeType)
+	stored := bridgeInfo.BridgeState.BridgeType
+	if bridgeType == "bridgev2" && stored != "" {
+		bridgeType = stored
+	} else {
+		bridgeType = toCloudBridgeType(bridgeType)
+	}
+	if !onlyGet && (!ok || stored == "") {
+		bridgeType = cmp.Or(ctx.String("network-type"), bridgeType)
+	}
 	state := status.StateRunning
 	if (bridgeType != "" && bridgeType != "heisenbridge") || bridge == "androidsms" || bridge == "imessagecloud" || bridge == "imessage" {
 		state = status.StateStarting

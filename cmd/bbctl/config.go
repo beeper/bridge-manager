@@ -27,6 +27,7 @@ var configCommand = &cli.Command{
 	ArgsUsage: "BRIDGE",
 	Before:    RequiresAuth,
 	Flags: []cli.Flag{
+		networkTypeFlag,
 		&cli.StringFlag{
 			Name:    "type",
 			Aliases: []string{"t"},
@@ -199,7 +200,7 @@ func doGenerateBridgeConfig(ctx *cli.Context, bridge string) (*generatedBridgeCo
 	existingBridge, ok := whoami.User.Bridges[bridge]
 	var bridgeType string
 	if ok && existingBridge.BridgeState.BridgeType != "" {
-		bridgeType = toInternalBridgeType(existingBridge.BridgeState.BridgeType)
+		bridgeType = selectStoredTemplateType(ctx, existingBridge.BridgeState.BridgeType)
 	} else {
 		bridgeType, err = guessOrAskBridgeType(bridge, ctx.String("type"))
 		if err != nil {

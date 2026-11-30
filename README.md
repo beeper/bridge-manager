@@ -129,8 +129,15 @@ framework, you can have bbctl generate a mostly-complete config file:
    * `<name>` is a short name for the bridge (a-z, 0-9, -). The name should
      start with `sh-`. The bridge user ID namespace will be `@<name>_.+:beeper.local`
      and the bridge bot will be `@<name>bot:beeper.local`.
+   * Add `--network-type <type>` to set the network type in the bridge's first
+     state update, e.g. `bbctl config --type bridgev2 --network-type examplenet sh-example`.
+     The value is sent as-is. Bridges that already have a stored type keep it.
+     `bbctl register` and `bbctl run` accept the same flag.
 4. Add the `network` section containing the bridge-specific configuration if
    necessary, then run the bridge normally.
+   * `bbctl run` with the generic bridgev2 template requires
+     `--custom-startup-command`. It regenerates the config by default, so add
+     `--no-override-config` to keep a hand-edited config.
 
 All bridgev2 bridges support appservice websockets, so using `bbctl proxy` is
 not necessary.
