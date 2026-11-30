@@ -131,7 +131,8 @@ framework, you can have bbctl generate a mostly-complete config file:
      and the bridge bot will be `@<name>bot:beeper.local`.
    * Add `--network-type <type>` to set the network type in the bridge's first
      state update, e.g. `bbctl config --type bridgev2 --network-type examplenet sh-example`.
-     The value is sent as-is. Bridges that already have a stored type keep it.
+     The value is sent as-is. Bridges with a stored type keep it; a different
+     `--network-type` is rejected.
      `bbctl register` and `bbctl run` accept the same flag.
      For `config` and `run`, use this flag with the generic `bridgev2` template.
      If the network type also names a known template, repeat both `--type bridgev2`

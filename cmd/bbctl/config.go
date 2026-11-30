@@ -198,6 +198,9 @@ func doGenerateBridgeConfig(ctx *cli.Context, bridge string) (*generatedBridgeCo
 		return nil, err
 	}
 	existingBridge, ok := whoami.User.Bridges[bridge]
+	if err = checkNetworkType(ctx, bridge, existingBridge.BridgeState.BridgeType); err != nil {
+		return nil, err
+	}
 	var bridgeType string
 	if ok && existingBridge.BridgeState.BridgeType != "" {
 		bridgeType = selectStoredTemplateType(ctx, existingBridge.BridgeState.BridgeType)

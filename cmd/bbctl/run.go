@@ -305,6 +305,9 @@ func runBridge(ctx *cli.Context) error {
 		} else {
 			bridgeType := selectStoredTemplateType(ctx, existingBridge.BridgeState.BridgeType)
 			if reg, err := doRegisterBridge(ctx, bridgeName, bridgeType, true); err != nil {
+				if bridgeType == "bridgev2" {
+					return fmt.Errorf("not replacing the existing config: %w", err)
+				}
 				log.Printf("Failed to get existing bridge registration: %v", err)
 				log.Printf("Falling back to generating new config")
 				doWriteConfig = true
