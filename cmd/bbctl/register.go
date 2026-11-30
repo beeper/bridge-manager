@@ -18,9 +18,8 @@ import (
 )
 
 var networkTypeFlag = &cli.StringFlag{
-	Name:    "network-type",
-	EnvVars: []string{"BEEPER_BRIDGE_NETWORK_TYPE"},
-	Usage:   "Only used when first registering a bridge; ignored for existing bridges with a stored type.",
+	Name:  "network-type",
+	Usage: "Network type to send in the first state update. Repeat with --type bridgev2 to keep the generic template.",
 }
 
 var registerCommand = &cli.Command{
@@ -86,11 +85,14 @@ var registerBridgeTypeMap = map[string]string{
 	"meta":      "facebookgo",
 }
 
-var reverseRegisterBridgeTypeMap = map[string]string{
-	"slackgo":     "slack",
-	"discordgo":   "discord",
-	"instagramgo": "instagram",
-	"facebookgo":  "meta",
+var reverseRegisterBridgeTypeMap = make(map[string]string, len(registerBridgeTypeMap))
+
+func init() {
+	for name, cloud := range registerBridgeTypeMap {
+		if name != "facebook" {
+			reverseRegisterBridgeTypeMap[cloud] = name
+		}
+	}
 }
 
 func toInternalBridgeType(typeName string) string {
@@ -110,7 +112,7 @@ func storedTemplateType(stored string) string {
 }
 
 func selectStoredTemplateType(ctx *cli.Context, stored string) string {
-	if ctx.String("type") == "bridgev2" {
+	if stored != "" && ctx.String("type") == "bridgev2" && ctx.String("network-type") == stored {
 		return "bridgev2"
 	}
 	return storedTemplateType(stored)
@@ -154,18 +156,16 @@ func doRegisterBridge(ctx *cli.Context, bridge, bridgeType string, onlyGet bool)
 	// Remove the explicit bot user namespace (same as sender_localpart)
 	resp.Namespaces.UserIDs = resp.Namespaces.UserIDs[0:1]
 
-	stored := bridgeInfo.BridgeState.BridgeType
-	if bridgeType == "bridgev2" && stored != "" {
-		bridgeType = stored
-	} else {
-		bridgeType = toCloudBridgeType(bridgeType)
-	}
-	if !onlyGet && (!ok || stored == "") {
-		bridgeType = cmp.Or(ctx.String("network-type"), bridgeType)
-	}
+	bridgeType = toCloudBridgeType(bridgeType)
 	state := status.StateRunning
 	if (bridgeType != "" && bridgeType != "heisenbridge") || bridge == "androidsms" || bridge == "imessagecloud" || bridge == "imessage" {
 		state = status.StateStarting
+	}
+	stored := bridgeInfo.BridgeState.BridgeType
+	if stored != "" {
+		bridgeType = stored
+	} else if !onlyGet {
+		bridgeType = cmp.Or(ctx.String("network-type"), bridgeType)
 	}
 
 	if !ctx.Bool("no-state") {

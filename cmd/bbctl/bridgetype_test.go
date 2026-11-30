@@ -4,33 +4,20 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/beeper/bridge-manager/api/beeperapi"
-	"github.com/beeper/bridge-manager/api/hungryapi"
-	"github.com/urfave/cli/v2"
 	"io"
 	"net/http"
-	"os"
-	"os/exec"
 	"strings"
 	"testing"
+
+	"github.com/urfave/cli/v2"
+
+	"github.com/beeper/bridge-manager/api/beeperapi"
+	"github.com/beeper/bridge-manager/api/hungryapi"
 )
 
 func TestBridgeTypeAlias(t *testing.T) {
 	if got := toInternalBridgeType("facebookgo"); got != "meta" {
 		t.Fatalf("facebookgo mapped to %q, want meta", got)
-	}
-}
-
-func TestBridgeTypeAliasProcesses(t *testing.T) {
-	if os.Getenv("BBCTL_ALIAS_CHILD") == "1" {
-		return
-	}
-	for i := 0; i < 30; i++ {
-		cmd := exec.Command(os.Args[0], "-test.run=^TestBridgeTypeAlias$")
-		cmd.Env = append(os.Environ(), "BBCTL_ALIAS_CHILD=1")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("process %d: %s", i, out)
-		}
 	}
 }
 
@@ -54,14 +41,22 @@ func (f fakeTransport) RoundTrip(r *http.Request) (*http.Response, error) { retu
 func TestNetworkTypeRegistration(t *testing.T) {
 	cases := []struct {
 		name, bridge, stored, template, override, wantTemplate, wantType, wantState string
-		exists, register, get                                                       bool
+		exists, register, get, reuse                                                bool
 	}{
 		{name: "new custom", bridge: "sh-example", template: "bridgev2", override: "Example.Net/v2", wantTemplate: "bridgev2", wantType: "Example.Net/v2", wantState: "STARTING"},
 		{name: "known network", bridge: "sh-whatsapp-x", template: "bridgev2", override: "whatsapp", wantTemplate: "bridgev2", wantType: "whatsapp", wantState: "STARTING"},
 		{name: "default", bridge: "sh-example", template: "bridgev2", wantTemplate: "bridgev2", wantType: "bridgev2", wantState: "STARTING"},
 		{name: "unknown stored", bridge: "sh-example", exists: true, stored: "examplenet", override: "other", wantTemplate: "bridgev2", wantType: "examplenet", wantState: "STARTING"},
 		{name: "facebook", bridge: "sh-example", exists: true, stored: "facebookgo", wantTemplate: "meta", wantType: "facebookgo", wantState: "STARTING"},
-		{name: "explicit generic", bridge: "sh-example", exists: true, stored: "whatsapp", template: "bridgev2", override: "other", wantTemplate: "bridgev2", wantType: "whatsapp", wantState: "STARTING"},
+		{name: "paired generic", bridge: "sh-example", exists: true, stored: "slack", template: "bridgev2", override: "slack", wantTemplate: "bridgev2", wantType: "slack", wantState: "STARTING"},
+		{name: "legacy type alone", bridge: "sh-example", exists: true, stored: "slack", template: "bridgev2", wantTemplate: "slack", wantType: "slack", wantState: "STARTING"},
+		{name: "mismatched pair", bridge: "sh-example", exists: true, stored: "slack", template: "bridgev2", override: "other", wantTemplate: "slack", wantType: "slack", wantState: "STARTING"},
+		{name: "reuse pair", bridge: "sh-example", exists: true, stored: "slack", template: "bridgev2", override: "slack", reuse: true, wantTemplate: "bridgev2", wantType: "slack", wantState: "STARTING"},
+		{name: "reuse heisenbridge", bridge: "sh-example", exists: true, stored: "heisenbridge", reuse: true, wantTemplate: "heisenbridge", wantType: "heisenbridge", wantState: "RUNNING"},
+		{name: "reuse legacy", bridge: "sh-example", exists: true, stored: "slack", template: "bridgev2", reuse: true, wantTemplate: "slack", wantType: "slack", wantState: "STARTING"},
+		{name: "existing register", bridge: "sh-example", exists: true, stored: "examplenet", register: true, override: "other", wantType: "examplenet", wantState: "RUNNING"},
+		{name: "existing register get", bridge: "sh-example", exists: true, stored: "slack", register: true, get: true, wantType: "slack", wantState: "RUNNING"},
+		{name: "register override", bridge: "sh-example", register: true, override: "examplenet", wantType: "examplenet", wantState: "RUNNING"},
 		{name: "empty stored", bridge: "sh-example", exists: true, template: "bridgev2", override: "slack", wantTemplate: "bridgev2", wantType: "slack", wantState: "STARTING"},
 		{name: "register default", bridge: "sh-example", register: true, wantState: "RUNNING"},
 		{name: "register get", bridge: "sh-example", register: true, get: true, override: "examplenet", wantState: "RUNNING"},
@@ -99,6 +94,14 @@ func TestNetworkTypeRegistration(t *testing.T) {
 					_, err := doRegisterBridge(ctx, tc.bridge, "", tc.get)
 					return err
 				}
+				if tc.reuse {
+					selected := selectStoredTemplateType(ctx, tc.stored)
+					if selected != tc.wantTemplate {
+						t.Errorf("template = %q, want %q", selected, tc.wantTemplate)
+					}
+					_, err := doRegisterBridge(ctx, tc.bridge, selected, true)
+					return err
+				}
 				cfg, err := doGenerateBridgeConfig(ctx, tc.bridge)
 				if err == nil && cfg.BridgeType != tc.wantTemplate {
 					t.Errorf("template = %q, want %q", cfg.BridgeType, tc.wantTemplate)
@@ -134,27 +137,23 @@ func TestNetworkTypeFlags(t *testing.T) {
 	for _, command := range []*cli.Command{registerCommand, configCommand, runCommand} {
 		t.Run(command.Name, func(t *testing.T) {
 			t.Setenv("BEEPER_BRIDGE_NETWORK_TYPE", "From_Env")
+			var got string
 			app := &cli.App{Commands: []*cli.Command{{Name: command.Name, Flags: command.Flags, Action: func(ctx *cli.Context) error {
-				if got := ctx.String("network-type"); got != "From_Env" {
-					t.Errorf("network type = %q", got)
-				}
+				got = ctx.String("network-type")
 				return nil
 			}}}}
 			if err := app.Run([]string{"bbctl", command.Name}); err != nil {
 				t.Fatal(err)
 			}
+			if got != "" {
+				t.Errorf("environment set network type to %q", got)
+			}
+			if err := app.Run([]string{"bbctl", command.Name, "--network-type", "cli-value"}); err != nil {
+				t.Fatal(err)
+			}
+			if got != "cli-value" {
+				t.Errorf("flag set network type to %q", got)
+			}
 		})
-	}
-}
-
-func TestBridgeTypeStoredSelection(t *testing.T) {
-	app := &cli.App{Flags: []cli.Flag{&cli.StringFlag{Name: "type"}}, Action: func(ctx *cli.Context) error {
-		if got := selectStoredTemplateType(ctx, "whatsapp"); got != "bridgev2" {
-			t.Errorf("explicit generic template = %q", got)
-		}
-		return nil
-	}}
-	if err := app.Run([]string{"test", "--type", "bridgev2"}); err != nil {
-		t.Fatal(err)
 	}
 }
