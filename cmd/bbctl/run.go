@@ -300,21 +300,14 @@ func runBridge(ctx *cli.Context) error {
 		}
 		existingBridge, ok := whoami.User.Bridges[bridgeName]
 		if !ok || existingBridge.BridgeState.BridgeType == "" {
-			log.Printf("Existing bridge type not found, falling back to generating new config")
-			doWriteConfig = true
-		} else {
-			bridgeType := selectStoredTemplateType(ctx, existingBridge.BridgeState.BridgeType)
-			if reg, err := doRegisterBridge(ctx, bridgeName, bridgeType, true); err != nil {
-				if bridgeType == "bridgev2" {
-					return fmt.Errorf("not replacing the existing config: %w", err)
-				}
-				log.Printf("Failed to get existing bridge registration: %v", err)
-				log.Printf("Falling back to generating new config")
-				doWriteConfig = true
-			} else {
-				cfg = &generatedBridgeConfig{BridgeType: bridgeType, RegisterJSON: reg}
-			}
+			return UserError{fmt.Sprintf("Cannot reuse existing config: bridge %s has no stored type", bridgeName)}
 		}
+		bridgeType := selectStoredTemplateType(ctx, existingBridge.BridgeState.BridgeType)
+		reg, err := doRegisterBridge(ctx, bridgeName, bridgeType, true)
+		if err != nil {
+			return fmt.Errorf("not replacing the existing config: %w", err)
+		}
+		cfg = &generatedBridgeConfig{BridgeType: bridgeType, RegisterJSON: reg}
 	}
 
 	if doWriteConfig {

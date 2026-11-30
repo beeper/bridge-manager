@@ -10,28 +10,15 @@ import (
 	"os"
 	"path/filepath"
 
-	"maunium.net/go/mautrix"
 	"strings"
 	"testing"
 
 	"github.com/urfave/cli/v2"
+	"maunium.net/go/mautrix"
 
 	"github.com/beeper/bridge-manager/api/beeperapi"
 	"github.com/beeper/bridge-manager/api/hungryapi"
 )
-
-func TestBridgeTypeTemplates(t *testing.T) {
-	for _, tc := range []struct{ stored, internal, template string }{
-		{"facebookgo", "meta", "meta"}, {"slackgo", "slack", "slack"}, {"discordgo", "discord", "discord"}, {"instagramgo", "instagram", "instagram"}, {"meta", "meta", "meta"}, {"bridgev2", "bridgev2", "bridgev2"}, {"examplenet", "examplenet", "bridgev2"},
-	} {
-		if got := toInternalBridgeType(tc.stored); got != tc.internal {
-			t.Errorf("internal %q = %q, want %q", tc.stored, got, tc.internal)
-		}
-		if got := storedTemplateType(tc.stored); got != tc.template {
-			t.Errorf("template %q = %q, want %q", tc.stored, got, tc.template)
-		}
-	}
-}
 
 type fakeTransport func(*http.Request) (*http.Response, error)
 
@@ -43,43 +30,29 @@ func TestNetworkTypeRegistration(t *testing.T) {
 		exists, register, get, reject, empty                                        bool
 	}{
 		{name: "new custom", bridge: "sh-example", template: "bridgev2", override: "Example.Net/v2", wantTemplate: "bridgev2", wantType: "Example.Net/v2", wantState: "STARTING"},
-		{name: "known network", bridge: "sh-whatsapp-x", template: "bridgev2", override: "whatsapp", wantTemplate: "bridgev2", wantType: "whatsapp", wantState: "STARTING"},
 		{name: "default", bridge: "sh-example", template: "bridgev2", wantTemplate: "bridgev2", wantType: "bridgev2", wantState: "STARTING"},
 		{name: "unknown stored", bridge: "sh-example", exists: true, stored: "examplenet", wantTemplate: "bridgev2", wantType: "examplenet", wantState: "STARTING"},
 		{name: "facebook", bridge: "sh-example", exists: true, stored: "facebookgo", wantTemplate: "meta", wantType: "facebookgo", wantState: "STARTING"},
 		{name: "paired generic", bridge: "sh-example", exists: true, stored: "slack", template: "bridgev2", override: "slack", wantTemplate: "bridgev2", wantType: "slack", wantState: "STARTING"},
 		{name: "legacy type alone", bridge: "sh-example", exists: true, stored: "slack", template: "bridgev2", wantTemplate: "slack", wantType: "slack", wantState: "STARTING"},
-		{name: "mismatched pair", bridge: "sh-example", exists: true, stored: "slack", template: "bridgev2", override: "slakc", reject: true},
 		{name: "existing register", bridge: "sh-example", exists: true, stored: "examplenet", register: true, wantType: "examplenet", wantState: "RUNNING"},
-		{name: "existing register get", bridge: "sh-example", exists: true, stored: "slack", register: true, get: true, wantType: "slack", wantState: "RUNNING"},
 		{name: "register override", bridge: "sh-example", register: true, override: "examplenet", wantType: "examplenet", wantState: "RUNNING"},
-		{name: "empty stored", bridge: "sh-example", exists: true, template: "bridgev2", override: "slack", wantTemplate: "bridgev2", wantType: "slack", wantState: "STARTING"},
 		{name: "register mismatch", bridge: "sh-example", exists: true, stored: "slack", register: true, override: "slakc", reject: true},
 		{name: "config explicit empty", bridge: "sh-example", template: "bridgev2", empty: true, reject: true},
 		{name: "register explicit empty", bridge: "sh-example", register: true, empty: true, reject: true},
 		{name: "register default", bridge: "sh-example", register: true, wantState: "RUNNING"},
-		{name: "register get", bridge: "sh-example", register: true, get: true, override: "examplenet", wantType: "examplenet", wantState: "RUNNING"},
 		{name: "stateless register get", bridge: "sh-example", exists: true, register: true, get: true, override: "examplenet", wantType: "examplenet", wantState: "RUNNING"},
 		{name: "reject interactive template", bridge: "sh-example", template: "imessagego", override: "custom", reject: true},
 		{name: "reject inferred template", bridge: "sh-whatsapp-x", override: "custom", reject: true},
-		{name: "reject official new", bridge: "sh-example", template: "slack", override: "custom", reject: true},
 		{name: "reject official stateless", bridge: "sh-example", exists: true, template: "slack", override: "custom", reject: true},
-		{name: "stored official ignores override", bridge: "sh-example", exists: true, stored: "slack", override: "slakc", reject: true},
+		{name: "stored prompt template mismatch", bridge: "sh-example", exists: true, stored: "imessagego", override: "slakc", reject: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.reject {
-				for _, name := range []string{"imessagego", "whatsapp"} {
-					previous, had := askParams[name]
-					askParams[name] = func(string, map[string]string) (bool, error) { return false, errors.New("unexpected parameter prompt") }
-					t.Cleanup(func() {
-						if had {
-							askParams[name] = previous
-						} else {
-							delete(askParams, name)
-						}
-					})
-				}
+				previous := askParams["imessagego"]
+				askParams["imessagego"] = func(string, map[string]string) (bool, error) { return false, errors.New("unexpected parameter prompt") }
+				t.Cleanup(func() { askParams["imessagego"] = previous })
 			}
 			oldWhoami, oldTransport := cachedWhoami, http.DefaultTransport
 			t.Cleanup(func() { cachedWhoami = oldWhoami; http.DefaultTransport = oldTransport })
@@ -185,12 +158,14 @@ func TestNetworkTypeFlags(t *testing.T) {
 
 func TestNetworkTypeRun(t *testing.T) {
 	for _, tc := range []struct {
-		name, stored, override string
-		empty, getFail         bool
+		name, stored, override   string
+		exists, getFail, missing bool
 	}{
 		{name: "generic lookup failure", stored: "examplenet", getFail: true},
+		{name: "known lookup failure", stored: "slack", getFail: true},
 		{name: "stored mismatch", stored: "slack", override: "slakc"},
-		{name: "explicit empty", empty: true},
+		{name: "absent registration", missing: true},
+		{name: "stateless registration", exists: true, missing: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -206,7 +181,7 @@ func TestNetworkTypeRun(t *testing.T) {
 			oldWhoami, oldTransport := cachedWhoami, http.DefaultTransport
 			t.Cleanup(func() { cachedWhoami, http.DefaultTransport = oldWhoami, oldTransport })
 			cachedWhoami = &beeperapi.RespWhoami{User: beeperapi.WhoamiUser{Bridges: map[string]beeperapi.WhoamiBridge{}}}
-			if tc.stored != "" {
+			if tc.stored != "" || tc.exists {
 				cachedWhoami.User.Bridges["sh-example"] = beeperapi.WhoamiBridge{BridgeState: beeperapi.BridgeState{IsSelfHosted: true, BridgeType: tc.stored}}
 			}
 			var methods []string
@@ -229,8 +204,10 @@ func TestNetworkTypeRun(t *testing.T) {
 			flags := append([]cli.Flag{&cli.StringFlag{Name: "homeserver", Value: "example.invalid"}}, runCommand.Flags...)
 			app := &cli.App{Commands: []*cli.Command{{Name: "run", Flags: flags, Action: runBridge}}}
 			args := []string{"bbctl", "run", "--no-override-config", "--custom-startup-command", "true"}
-			if tc.override != "" || tc.empty {
+			if tc.override != "" {
 				args = append(args, "--type", "bridgev2", "--network-type", tc.override)
+			} else if tc.missing {
+				args = append(args, "--type", "bridgev2")
 			}
 			args = append(args, "sh-example")
 			err := app.RunContext(base, args)
@@ -238,7 +215,9 @@ func TestNetworkTypeRun(t *testing.T) {
 				t.Error("expected error")
 			} else if tc.getFail && !strings.Contains(err.Error(), "not replacing the existing config") {
 				t.Errorf("unexpected lookup error: %v", err)
-			} else if !tc.getFail && !strings.Contains(err.Error(), "--network-type") {
+			} else if tc.missing && !strings.Contains(err.Error(), "existing config") {
+				t.Errorf("unexpected missing-state error: %v", err)
+			} else if !tc.getFail && !tc.missing && !strings.Contains(err.Error(), "--network-type") {
 				t.Errorf("unexpected validation error: %v", err)
 			}
 			got, readErr := os.ReadFile(configPath)

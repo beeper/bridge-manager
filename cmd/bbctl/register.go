@@ -127,7 +127,7 @@ func checkNetworkType(ctx *cli.Context, bridge, stored string) error {
 		return UserError{"--network-type needs a value"}
 	}
 	if stored != "" && requested != stored {
-		return UserError{fmt.Sprintf("%s has network type %q; --network-type can't change it to %q", bridge, stored, requested)}
+		return UserError{fmt.Sprintf("%s has network type %q and --network-type can't change it to %q", bridge, stored, requested)}
 	}
 	return nil
 }
