@@ -128,9 +128,6 @@ func doRegisterBridge(ctx *cli.Context, bridge, bridgeType string, onlyGet bool)
 		return nil, UserError{fmt.Sprintf("Your %s bridge is not self-hosted.", color.CyanString(bridge))}
 	}
 	stored := bridgeInfo.BridgeState.BridgeType
-	if stored == "" && ctx.String("network-type") != "" && bridgeType != "" && bridgeType != "bridgev2" {
-		return nil, UserError{"--network-type requires --type bridgev2 for config and run"}
-	}
 	if ok && !onlyGet && ctx.Command.Name == "register" {
 		_, _ = fmt.Fprintf(os.Stderr, "You already have a %s bridge, returning existing registration file\n\n", color.CyanString(bridge))
 	}

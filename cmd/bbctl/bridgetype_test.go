@@ -53,12 +53,27 @@ func TestNetworkTypeRegistration(t *testing.T) {
 		{name: "register default", bridge: "sh-example", register: true, wantState: "RUNNING"},
 		{name: "register get", bridge: "sh-example", register: true, get: true, override: "examplenet", wantType: "examplenet", wantState: "RUNNING"},
 		{name: "stateless register get", bridge: "sh-example", exists: true, register: true, get: true, override: "examplenet", wantType: "examplenet", wantState: "RUNNING"},
+		{name: "reject interactive template", bridge: "sh-example", template: "imessagego", override: "custom", reject: true},
+		{name: "reject inferred template", bridge: "sh-whatsapp-x", override: "custom", reject: true},
 		{name: "reject official new", bridge: "sh-example", template: "slack", override: "custom", reject: true},
 		{name: "reject official stateless", bridge: "sh-example", exists: true, template: "slack", override: "custom", reject: true},
 		{name: "stored official ignores override", bridge: "sh-example", exists: true, stored: "slack", override: "other", wantTemplate: "slack", wantType: "slack", wantState: "STARTING"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.reject {
+				for _, name := range []string{"imessagego", "whatsapp"} {
+					previous, had := askParams[name]
+					askParams[name] = func(string, map[string]string) (bool, error) { return false, errors.New("unexpected parameter prompt") }
+					t.Cleanup(func() {
+						if had {
+							askParams[name] = previous
+						} else {
+							delete(askParams, name)
+						}
+					})
+				}
+			}
 			oldWhoami, oldTransport := cachedWhoami, http.DefaultTransport
 			t.Cleanup(func() { cachedWhoami = oldWhoami; http.DefaultTransport = oldTransport })
 			cachedWhoami = &beeperapi.RespWhoami{User: beeperapi.WhoamiUser{Bridges: map[string]beeperapi.WhoamiBridge{}}}

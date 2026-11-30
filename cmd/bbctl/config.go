@@ -202,6 +202,9 @@ func doGenerateBridgeConfig(ctx *cli.Context, bridge string) (*generatedBridgeCo
 	if ok && existingBridge.BridgeState.BridgeType != "" {
 		bridgeType = selectStoredTemplateType(ctx, existingBridge.BridgeState.BridgeType)
 	} else {
+		if ctx.String("network-type") != "" && ctx.String("type") != "bridgev2" {
+			return nil, UserError{"--network-type requires --type bridgev2 for config and run"}
+		}
 		bridgeType, err = guessOrAskBridgeType(bridge, ctx.String("type"))
 		if err != nil {
 			return nil, err
