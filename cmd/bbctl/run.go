@@ -298,9 +298,9 @@ func runBridge(ctx *cli.Context) error {
 		if err != nil {
 			return fmt.Errorf("failed to get whoami: %w", err)
 		}
-		existingBridge, ok := whoami.User.Bridges[bridgeName]
-		if !ok || existingBridge.BridgeState.BridgeType == "" {
-			return UserError{fmt.Sprintf("Cannot reuse existing config: bridge %s has no stored type", bridgeName)}
+		existingBridge := whoami.User.Bridges[bridgeName]
+		if existingBridge.BridgeState.BridgeType == "" && ctx.String("type") != "bridgev2" {
+			return UserError{fmt.Sprintf("Cannot reuse existing config: bridge %s has no stored type; pass --type bridgev2 for a generic bridge", bridgeName)}
 		}
 		bridgeType := selectStoredTemplateType(ctx, existingBridge.BridgeState.BridgeType)
 		reg, err := doRegisterBridge(ctx, bridgeName, bridgeType, true)

@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-
 	"strings"
 	"testing"
 
@@ -158,14 +157,18 @@ func TestNetworkTypeFlags(t *testing.T) {
 
 func TestNetworkTypeRun(t *testing.T) {
 	for _, tc := range []struct {
-		name, stored, override   string
-		exists, getFail, missing bool
+		name, stored, override                      string
+		exists, getFail, missing, explicit, success bool
 	}{
 		{name: "generic lookup failure", stored: "examplenet", getFail: true},
 		{name: "known lookup failure", stored: "slack", getFail: true},
 		{name: "stored mismatch", stored: "slack", override: "slakc"},
 		{name: "absent registration", missing: true},
 		{name: "stateless registration", exists: true, missing: true},
+		{name: "restart absent", override: "examplenet", explicit: true, success: true},
+		{name: "restart stateless", exists: true, override: "examplenet", explicit: true, success: true},
+		{name: "restart explicit generic", explicit: true, success: true},
+		{name: "restart lookup failure", override: "examplenet", explicit: true, getFail: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -204,18 +207,26 @@ func TestNetworkTypeRun(t *testing.T) {
 			flags := append([]cli.Flag{&cli.StringFlag{Name: "homeserver", Value: "example.invalid"}}, runCommand.Flags...)
 			app := &cli.App{Commands: []*cli.Command{{Name: "run", Flags: flags, Action: runBridge}}}
 			args := []string{"bbctl", "run", "--no-override-config", "--custom-startup-command", "true"}
+			if tc.explicit {
+				args = append(args, "--type", "bridgev2", "--no-state")
+			}
 			if tc.override != "" {
-				args = append(args, "--type", "bridgev2", "--network-type", tc.override)
-			} else if tc.missing {
-				args = append(args, "--type", "bridgev2")
+				if !tc.explicit {
+					args = append(args, "--type", "bridgev2")
+				}
+				args = append(args, "--network-type", tc.override)
 			}
 			args = append(args, "sh-example")
 			err := app.RunContext(base, args)
-			if err == nil {
+			if tc.success {
+				if err != nil {
+					t.Errorf("restart should reuse config: %v", err)
+				}
+			} else if err == nil {
 				t.Error("expected error")
 			} else if tc.getFail && !strings.Contains(err.Error(), "not replacing the existing config") {
 				t.Errorf("unexpected lookup error: %v", err)
-			} else if tc.missing && !strings.Contains(err.Error(), "existing config") {
+			} else if tc.missing && (!strings.Contains(err.Error(), "existing config") || !strings.Contains(err.Error(), "--type bridgev2")) {
 				t.Errorf("unexpected missing-state error: %v", err)
 			} else if !tc.getFail && !tc.missing && !strings.Contains(err.Error(), "--network-type") {
 				t.Errorf("unexpected validation error: %v", err)
@@ -227,7 +238,7 @@ func TestNetworkTypeRun(t *testing.T) {
 			if string(got) != string(original) {
 				t.Errorf("config was overwritten: %q", got)
 			}
-			if tc.getFail {
+			if tc.getFail || tc.success {
 				if len(methods) != 1 || methods[0] != "GET" {
 					t.Errorf("requests: %v, want only GET", methods)
 				}
