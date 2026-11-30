@@ -19,7 +19,7 @@ import (
 
 var networkTypeFlag = &cli.StringFlag{
 	Name:  "network-type",
-	Usage: "Network type to send in the first state update. Repeat with --type bridgev2 to keep the generic template.",
+	Usage: "Network type to send in the first state update.",
 }
 
 var registerCommand = &cli.Command{
@@ -112,7 +112,7 @@ func storedTemplateType(stored string) string {
 }
 
 func selectStoredTemplateType(ctx *cli.Context, stored string) string {
-	if stored != "" && ctx.String("type") == "bridgev2" && ctx.String("network-type") == stored {
+	if ctx.String("type") == "bridgev2" && ctx.String("network-type") == stored {
 		return "bridgev2"
 	}
 	return storedTemplateType(stored)
@@ -126,6 +126,10 @@ func doRegisterBridge(ctx *cli.Context, bridge, bridgeType string, onlyGet bool)
 	bridgeInfo, ok := whoami.User.Bridges[bridge]
 	if ok && !bridgeInfo.BridgeState.IsSelfHosted && !ctx.Bool("force") {
 		return nil, UserError{fmt.Sprintf("Your %s bridge is not self-hosted.", color.CyanString(bridge))}
+	}
+	stored := bridgeInfo.BridgeState.BridgeType
+	if stored == "" && ctx.String("network-type") != "" && bridgeType != "" && bridgeType != "bridgev2" {
+		return nil, UserError{"--network-type requires --type bridgev2 for config and run"}
 	}
 	if ok && !onlyGet && ctx.Command.Name == "register" {
 		_, _ = fmt.Fprintf(os.Stderr, "You already have a %s bridge, returning existing registration file\n\n", color.CyanString(bridge))
@@ -161,10 +165,9 @@ func doRegisterBridge(ctx *cli.Context, bridge, bridgeType string, onlyGet bool)
 	if (bridgeType != "" && bridgeType != "heisenbridge") || bridge == "androidsms" || bridge == "imessagecloud" || bridge == "imessage" {
 		state = status.StateStarting
 	}
-	stored := bridgeInfo.BridgeState.BridgeType
 	if stored != "" {
 		bridgeType = stored
-	} else if !onlyGet {
+	} else {
 		bridgeType = cmp.Or(ctx.String("network-type"), bridgeType)
 	}
 

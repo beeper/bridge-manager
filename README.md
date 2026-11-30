@@ -133,6 +133,7 @@ framework, you can have bbctl generate a mostly-complete config file:
      state update, e.g. `bbctl config --type bridgev2 --network-type examplenet sh-example`.
      The value is sent as-is. Bridges that already have a stored type keep it.
      `bbctl register` and `bbctl run` accept the same flag.
+     For `config` and `run`, use this flag with the generic `bridgev2` template.
      If the network type also names a known template, repeat both `--type bridgev2`
      and `--network-type` with the same network value on later `config` and `run`
      commands, including when reusing an existing config file.
