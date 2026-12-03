@@ -29,6 +29,7 @@ var runCommand = &cli.Command{
 	ArgsUsage: "BRIDGE",
 	Before:    RequiresAuth,
 	Flags: []cli.Flag{
+		networkTypeFlag,
 		&cli.StringFlag{
 			Name:    "type",
 			Aliases: []string{"t"},
@@ -297,20 +298,16 @@ func runBridge(ctx *cli.Context) error {
 		if err != nil {
 			return fmt.Errorf("failed to get whoami: %w", err)
 		}
-		existingBridge, ok := whoami.User.Bridges[bridgeName]
-		if !ok || existingBridge.BridgeState.BridgeType == "" {
-			log.Printf("Existing bridge type not found, falling back to generating new config")
-			doWriteConfig = true
-		} else if reg, err := doRegisterBridge(ctx, bridgeName, toInternalBridgeType(existingBridge.BridgeState.BridgeType), true); err != nil {
-			log.Printf("Failed to get existing bridge registration: %v", err)
-			log.Printf("Falling back to generating new config")
-			doWriteConfig = true
-		} else {
-			cfg = &generatedBridgeConfig{
-				BridgeType:   toInternalBridgeType(existingBridge.BridgeState.BridgeType),
-				RegisterJSON: reg,
-			}
+		existingBridge := whoami.User.Bridges[bridgeName]
+		if existingBridge.BridgeState.BridgeType == "" && ctx.String("type") != "bridgev2" {
+			return UserError{fmt.Sprintf("Cannot reuse existing config: bridge %s has no stored type. Pass --type bridgev2 for a generic bridge", bridgeName)}
 		}
+		bridgeType := selectStoredTemplateType(ctx, existingBridge.BridgeState.BridgeType)
+		reg, err := doRegisterBridge(ctx, bridgeName, bridgeType, true)
+		if err != nil {
+			return fmt.Errorf("not replacing the existing config: %w", err)
+		}
+		cfg = &generatedBridgeConfig{BridgeType: bridgeType, RegisterJSON: reg}
 	}
 
 	if doWriteConfig {

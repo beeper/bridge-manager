@@ -14,7 +14,13 @@ import (
 
 	"github.com/beeper/bridge-manager/api/beeperapi"
 	"github.com/beeper/bridge-manager/api/hungryapi"
+	"github.com/beeper/bridge-manager/bridgeconfig"
 )
+
+var networkTypeFlag = &cli.StringFlag{
+	Name:  "network-type",
+	Usage: "Network type to send in the first state update.",
+}
 
 var registerCommand = &cli.Command{
 	Name:      "register",
@@ -24,6 +30,7 @@ var registerCommand = &cli.Command{
 	Action:    registerBridge,
 	Before:    RequiresAuth,
 	Flags: []cli.Flag{
+		networkTypeFlag,
 		&cli.StringFlag{
 			Name:    "address",
 			Aliases: []string{"a"},
@@ -81,8 +88,10 @@ var registerBridgeTypeMap = map[string]string{
 var reverseRegisterBridgeTypeMap = make(map[string]string, len(registerBridgeTypeMap))
 
 func init() {
-	for k, v := range registerBridgeTypeMap {
-		reverseRegisterBridgeTypeMap[v] = k
+	for name, cloud := range registerBridgeTypeMap {
+		if name != "facebook" {
+			reverseRegisterBridgeTypeMap[cloud] = name
+		}
 	}
 }
 
@@ -94,6 +103,35 @@ func toCloudBridgeType(typeName string) string {
 	return cmp.Or(registerBridgeTypeMap[typeName], typeName)
 }
 
+func storedTemplateType(stored string) string {
+	typeName := toInternalBridgeType(stored)
+	if bridgeconfig.IsSupported(typeName) {
+		return typeName
+	}
+	return "bridgev2"
+}
+
+func selectStoredTemplateType(ctx *cli.Context, stored string) string {
+	if ctx.String("type") == "bridgev2" && ctx.String("network-type") == stored {
+		return "bridgev2"
+	}
+	return storedTemplateType(stored)
+}
+
+func checkNetworkType(ctx *cli.Context, bridge, stored string) error {
+	if !ctx.IsSet("network-type") {
+		return nil
+	}
+	requested := ctx.String("network-type")
+	if requested == "" {
+		return UserError{"--network-type needs a value"}
+	}
+	if stored != "" && requested != stored {
+		return UserError{fmt.Sprintf("%s has network type %q and --network-type can't change it to %q", bridge, stored, requested)}
+	}
+	return nil
+}
+
 func doRegisterBridge(ctx *cli.Context, bridge, bridgeType string, onlyGet bool) (*RegisterJSON, error) {
 	whoami, err := getCachedWhoami(ctx)
 	if err != nil {
@@ -102,6 +140,10 @@ func doRegisterBridge(ctx *cli.Context, bridge, bridgeType string, onlyGet bool)
 	bridgeInfo, ok := whoami.User.Bridges[bridge]
 	if ok && !bridgeInfo.BridgeState.IsSelfHosted && !ctx.Bool("force") {
 		return nil, UserError{fmt.Sprintf("Your %s bridge is not self-hosted.", color.CyanString(bridge))}
+	}
+	stored := bridgeInfo.BridgeState.BridgeType
+	if err = checkNetworkType(ctx, bridge, stored); err != nil {
+		return nil, err
 	}
 	if ok && !onlyGet && ctx.Command.Name == "register" {
 		_, _ = fmt.Fprintf(os.Stderr, "You already have a %s bridge, returning existing registration file\n\n", color.CyanString(bridge))
@@ -137,6 +179,7 @@ func doRegisterBridge(ctx *cli.Context, bridge, bridgeType string, onlyGet bool)
 	if (bridgeType != "" && bridgeType != "heisenbridge") || bridge == "androidsms" || bridge == "imessagecloud" || bridge == "imessage" {
 		state = status.StateStarting
 	}
+	bridgeType = cmp.Or(stored, ctx.String("network-type"), bridgeType)
 
 	if !ctx.Bool("no-state") {
 		err = beeperapi.PostBridgeState(ctx.String("homeserver"), GetEnvConfig(ctx).Username, bridge, resp.AppToken, beeperapi.ReqPostBridgeState{
